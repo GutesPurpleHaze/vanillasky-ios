@@ -2,6 +2,7 @@
 // machen die Seiten selbst, deshalb muss die App bei Änderungen daran nicht neu gebaut werden. Gebaut ohne Xcode-Projekt (.github/workflows/ios.yml).
 import UIKit
 import AVFoundation
+import UserNotifications
 import VisionKit
 import WebKit
 
@@ -54,7 +55,8 @@ struct Bereich {
   static let rechner = Set(alle.flatMap { [$0.adresse.host, $0.reserve?.host] }.compactMap { $0 })
 }
 
-final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerViewControllerDelegate {
+final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerViewControllerDelegate, UNUserNotificationCenterDelegate {
+  private let meldungen = Meldungen()
   private let sperre = UIView()
   private let sperrText = UILabel()
   private let sperrKnopf = UIButton(configuration: .filled())
@@ -81,6 +83,7 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
       return s
     }
     delegate = self
+    UNUserNotificationCenter.current().delegate = self
     // Für die Prüfung im Simulator: -bereich 2, -ohnesperre 1
     selectedIndex = min(UserDefaults.standard.integer(forKey: "bereich"), Bereich.alle.count - 1)
     baueSperre()
@@ -149,6 +152,7 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
 
   func verlassen() {
     seit = Date()
+    meldungen.stopp()
     // Verdeckt auch das Bild in der App-Übersicht.
     if !einrichten { zu() }
   }
@@ -178,6 +182,15 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   private func fertig() {
     aufdecken()
     viewControllers?.forEach { ($0 as? Seite)?.entsperrt() }
+    meldungen.start { [weak self] in self?.selectedIndex == 0 && self?.sperre.isHidden == true }
+  }
+
+  // Auch bei offener App zeigen; ein Tipp führt ins Büro.
+  nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler fertig: @escaping (UNNotificationPresentationOptions) -> Void) { fertig([.banner, .sound]) }
+
+  nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler fertig: @escaping () -> Void) {
+    Task { @MainActor in self.zeige(0) }
+    fertig()
   }
 
   private func scanne() {
@@ -301,8 +314,14 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
       }
       web.evaluateJavaScript("window.vanillaskyEntsperrt?.()")
     }
-    if willAnmelden { meldeAn() } else { wiederDa() }
+    // Die Anmeldeseite kann auch von vor dem Einrichten stammen.
+    if willAnmelden || aufAnmeldung { meldeAn() } else { wiederDa() }
   }
+
+  private var aufAnmeldung: Bool { web.url.map { $0.host == Bereich.buero.host && $0.port == Bereich.buero.port && $0.path == "/login" } ?? false }
+
+  /// Ein anderer Bereich hat sich im Büro angemeldet: Die Sitzung gilt hier auch.
+  func bueroOffen() { if isViewLoaded, aufAnmeldung { laden() } }
 
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
     let von = m.frameInfo.securityOrigin
@@ -321,9 +340,19 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     willAnmelden = false
     anmeldungen += 1
     Task {
-      guard let kekse = try? await Zugang.shared.bueroSitzung(assistent: Bereich.assistent, buero: Bereich.buero), !kekse.isEmpty else { return }
-      for k in kekse { await web.configuration.websiteDataStore.httpCookieStore.setCookie(k) }
-      laden()
+      do {
+        let kekse = try await Zugang.shared.bueroSitzung(assistent: Bereich.assistent, buero: Bereich.buero)
+        guard !kekse.isEmpty else { throw Meldung(text: "Das Büro hat keine Sitzung geschickt.") }
+        for k in kekse { await web.configuration.websiteDataStore.httpCookieStore.setCookie(k) }
+        laden()
+        tabBarController?.viewControllers?.forEach { if $0 !== self { ($0 as? Seite)?.bueroOffen() } }
+      } catch {
+        // Sagen, woran es liegt, statt still auf der Passwort-Seite zu bleiben.
+        guard presentedViewController == nil, view.window != nil else { return }
+        let a = UIAlertController(title: "Face ID im Büro", message: error.localizedDescription + "\n\nDu kannst dich hier auch mit Name und Passwort anmelden.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        present(a, animated: true)
+      }
     }
   }
 
@@ -367,7 +396,7 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
 
   func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
     laedt.stopAnimating()
-    if let u = w.url, u.host == Bereich.buero.host, u.port == Bereich.buero.port, u.path == "/login" { meldeAn() }
+    if aufAnmeldung { meldeAn() }
   }
 
   private func zeigeHinweis() {

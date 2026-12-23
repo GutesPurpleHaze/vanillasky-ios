@@ -17,7 +17,7 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
           baue() { # sdk ziel ordner
             app="$3/VanillaSky.app"; mkdir -p "$app"
-            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Zugang.swift -o "$app/VanillaSky"
+            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Meldungen.swift Zugang.swift -o "$app/VanillaSky"
             cp Info.plist Seite.js "$app/"; printf 'APPL????' > "$app/PkgInfo"
             sips -z 120 120 Icon.png --out "$app/Icon60@2x.png" >/dev/null
             sips -z 180 180 Icon.png --out "$app/Icon60@3x.png" >/dev/null
