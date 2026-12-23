@@ -91,6 +91,8 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
       return s
     }
     baueRand()
+    UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+    NotificationCenter.default.addObserver(self, selector: #selector(gedreht), name: UIDevice.orientationDidChangeNotification, object: nil)
     delegate = self
     UNUserNotificationCenter.current().delegate = self
     // Für die Prüfung im Simulator: -bereich 2, -ohnesperre 1
@@ -309,21 +311,31 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
     }
   }
 
-  override func viewWillLayoutSubviews() {
-    super.viewWillLayoutSubviews()
-    let quer = view.bounds.width > view.bounds.height
-    if tabBar.isHidden != quer {
-      if #available(iOS 18, *) { setTabBarHidden(quer, animated: false) } else { tabBar.isHidden = quer }
-    }
-    rand.isHidden = !quer
-    guard quer else { return }
+  /// 0 hoch, 1 quer mit Symbolen rechts, 2 quer mit Symbolen links. Vor dem Umbau gemerkt: Er löst selbst wieder Layout aus.
+  private var lage = 0
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    richteAus()
+  }
+
+  @objc private func richteAus() {
     // landscapeRight: Die Kamera ist links, also gehören die Symbole nach rechts.
-    let rechts = view.window?.windowScene?.interfaceOrientation != .landscapeLeft
-    (rechts ? randLinks : randRechts).isActive = false
-    (rechts ? randRechts : randLinks).isActive = true
-    if sperre.isHidden { view.bringSubviewToFront(rand) }
+    let neu = view.bounds.width <= view.bounds.height ? 0 : view.window?.windowScene?.interfaceOrientation == .landscapeLeft ? 2 : 1
+    if neu == lage { return }
+    lage = neu
+    if #available(iOS 18, *) { setTabBarHidden(neu != 0, animated: false) } else { tabBar.isHidden = neu != 0 }
+    rand.isHidden = neu == 0
+    randLinks.isActive = false
+    randRechts.isActive = false
+    if neu != 0 { (neu == 1 ? randRechts : randLinks).isActive = true }
+    view.bringSubviewToFront(rand)
+    view.bringSubviewToFront(sperre)
     zeichneRand()
   }
+
+  /// Von quer nach quer gedreht ändert sich keine Größe, nur die Seite der Kamera.
+  @objc private func gedreht() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.richteAus() } }
 }
 
 final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, WKScriptMessageHandler {

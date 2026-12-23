@@ -41,7 +41,7 @@ jobs:
             xcrun simctl launch "$id" de.vanillasky.buero "${@:3}"
             sleep "$2"
             xcrun simctl io "$id" screenshot "aus/$1.png"
-            xcrun simctl spawn "$id" launchctl list | grep de.vanillasky.buero
+            xcrun simctl spawn "$id" launchctl list | grep -q de.vanillasky.buero || { echo "ABGESTUERZT: $1" | tee -a aus/absturz.txt; }
           }
           probe einrichten 20
           probe buero 20 -ohnesperre 1 -bereich 0
@@ -53,11 +53,14 @@ jobs:
           probe spiel-voll 20 -ohnesperre 1 -bereich 2 -quer 1 -probe voll
           probe spiel-innen 20 -ohnesperre 1 -bereich 2 -quer 1 -probe innen
           xcrun simctl spawn "$id" log show --last 6m --style compact --predicate 'eventMessage BEGINSWITH "Bildrate"' | tail -3 | tee aus/bildrate.txt
+          if [ -f aus/absturz.txt ]; then
+            sleep 20; for f in $(ls -t ~/Library/Logs/DiagnosticReports/VanillaSky*.ips | head -2); do python3 absturz.py "$f" >> aus/absturz.txt; done; cat aus/absturz.txt; exit 1
+          fi
       - name: Ablegen
         if: always() && hashFiles('aus/VanillaSky.ipa') != ''
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           if git fetch -q origin bau; then git worktree add -q ablage FETCH_HEAD; else git worktree add -q --orphan -b ablage ablage; fi
-          rm -f ablage/*.png && cp aus/* ablage/ && cd ablage && git add -A . && git commit -qm "App aus ${GITHUB_SHA::7}"
+          rm -f ablage/*.png ablage/*.txt && cp aus/* ablage/ && cd ablage && git add -A . && git commit -qm "App aus ${GITHUB_SHA::7}"
           git push -q origin HEAD:refs/heads/bau
