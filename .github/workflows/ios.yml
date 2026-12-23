@@ -29,19 +29,22 @@ jobs:
           set -euo pipefail
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
           xcrun simctl bootstatus "$id" -b >/dev/null
-          probe() { # adresse bild
-            plutil -replace BueroAdresse -string "$1" sim/VanillaSky.app/Info.plist
-            codesign -s - --force sim/VanillaSky.app
-            xcrun simctl install "$id" sim/VanillaSky.app
-            xcrun simctl launch "$id" de.vanillasky.buero
-            sleep 25
+          codesign -s - --force sim/VanillaSky.app
+          xcrun simctl install "$id" sim/VanillaSky.app
+          probe() { # bereich bild
+            xcrun simctl launch "$id" de.vanillasky.buero -bereich "$1"
+            sleep "$3"
             xcrun simctl io "$id" screenshot "aus/$2.png"
             xcrun simctl spawn "$id" launchctl list | grep de.vanillasky.buero
-            xcrun simctl terminate "$id" de.vanillasky.buero
           }
-          probe https://buero.invalid/ nicht-erreichbar
-          probe https://example.com/ seite
-          sleep 3; xcrun simctl io "$id" screenshot aus/startbildschirm.png
+          probe 0 buero 25
+          # Tipp auf eine Mitteilung: aus einem anderen Bereich zurück ins Büro
+          xcrun simctl terminate "$id" de.vanillasky.buero; probe 3 pc-spiele 12
+          xcrun simctl openurl "$id" vanillasky:// || true; sleep 4; xcrun simctl io "$id" screenshot aus/mitteilung.png
+          xcrun simctl terminate "$id" de.vanillasky.buero
+          plutil -replace Bereiche.2.Adresse -string https://example.com/ sim/VanillaSky.app/Info.plist
+          codesign -s - --force sim/VanillaSky.app; xcrun simctl install "$id" sim/VanillaSky.app
+          probe 2 spiele 15
       - name: Ablegen
         if: always() && hashFiles('aus/VanillaSky.ipa') != ''
         run: |

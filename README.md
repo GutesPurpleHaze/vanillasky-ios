@@ -1,4 +1,4 @@
 # VanillaSky für iOS
-Kleine App-Hülle: zeigt eine einzige Webseite im Vollbild. Die Adresse steht in `Info.plist` (`BueroAdresse`) und ist hier nur ein Platzhalter.
+Kleine App-Hülle: eine Leiste mit vier Bereichen, jeder zeigt eine Webseite. Die Adressen stehen in `Info.plist` (`Bereiche`) und sind hier nur Platzhalter; `adresse.py` trägt die echten nach dem Bau ein.
 
 Der Bau legt eine unsignierte `VanillaSky.ipa` auf den Zweig `bau`. Symbol aus [Habblaud](https://github.com/marmottajr/habblaud) (MIT).

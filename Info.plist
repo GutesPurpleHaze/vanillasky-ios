@@ -2,26 +2,133 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>BueroAdresse</key><string>https://buero.invalid/</string>
-  <key>CFBundleDevelopmentRegion</key><string>de</string>
-  <key>CFBundleDisplayName</key><string>VanillaSky</string>
-  <key>CFBundleExecutable</key><string>VanillaSky</string>
-  <key>CFBundleIconFiles</key><array><string>Icon60</string></array>
-  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon60</string></array></dict></dict>
-  <key>CFBundleIdentifier</key><string>de.vanillasky.buero</string>
-  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>VanillaSky</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>de.vanillasky.buero</string><key>CFBundleURLSchemes</key><array><string>vanillasky</string></array></dict></array>
-  <key>ITSAppUsesNonExemptEncryption</key><false/>
-  <key>LSRequiresIPhoneOS</key><true/>
-  <key>MinimumOSVersion</key><string>16.0</string>
-  <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-  <key>UIDeviceFamily</key><array><integer>1</integer></array>
-  <key>UILaunchScreen</key><dict/>
-  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
-  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>de</string>
+	<key>CFBundleDisplayName</key>
+	<string>VanillaSky</string>
+	<key>CFBundleExecutable</key>
+	<string>VanillaSky</string>
+	<key>CFBundleIconFiles</key>
+	<array>
+		<string>Icon60</string>
+	</array>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>Icon60</string>
+			</array>
+		</dict>
+	</dict>
+	<key>CFBundleIdentifier</key>
+	<string>de.vanillasky.buero</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>VanillaSky</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.1</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>de.vanillasky.buero</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vanillasky</string>
+			</array>
+		</dict>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>16.0</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>Bereiche</key>
+	<array>
+		<dict>
+			<key>Titel</key>
+			<string>Büro</string>
+			<key>Symbol</key>
+			<string>building.2</string>
+			<key>Adresse</key>
+			<string>https://buero.invalid/</string>
+			<key>Hinweis</key>
+			<string>Prüfe kurz:
+• Ist Tailscale am iPhone eingeschaltet?
+• Ist dein PC an und nicht im Ruhezustand?
+• Läuft VanillaSky am PC?</string>
+		</dict>
+		<dict>
+			<key>Titel</key>
+			<string>Assistent</string>
+			<key>Symbol</key>
+			<string>bubble.left.and.text.bubble.right</string>
+			<key>Adresse</key>
+			<string>https://assistent.invalid/</string>
+			<key>Hinweis</key>
+			<string>Prüfe kurz:
+• Ist Tailscale am iPhone eingeschaltet?
+• Ist dein PC an und nicht im Ruhezustand?
+• Läuft Wurzelwerk am PC?</string>
+		</dict>
+		<dict>
+			<key>Titel</key>
+			<string>Spiele</string>
+			<key>Symbol</key>
+			<string>gamecontroller</string>
+			<key>Adresse</key>
+			<string>https://spiele.invalid/</string>
+			<key>Hinweis</key>
+			<string>Hast du gerade Internet? Dein PC muss hierfür nicht an sein.</string>
+			<key>Spiel</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>Titel</key>
+			<string>PC-Spiele</string>
+			<key>Symbol</key>
+			<string>desktopcomputer</string>
+			<key>Adresse</key>
+			<string>https://pc.invalid/</string>
+			<key>Hinweis</key>
+			<string>Prüfe kurz:
+• Ist Tailscale am iPhone eingeschaltet?
+• Ist dein PC an und nicht im Ruhezustand?
+• Läuft VanillaSky am PC?</string>
+		</dict>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Damit du dem Assistenten diktieren kannst.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Damit du dem Assistenten ein Foto schicken kannst.</string>
 </dict>
 </plist>
