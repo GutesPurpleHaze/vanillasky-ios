@@ -130,5 +130,11 @@
 	<string>Damit du dem Assistenten diktieren kannst.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Damit du dem Assistenten ein Foto schicken kannst.</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>iPhoneOS</string>
+	</array>
+	<key>DTPlatformName</key>
+	<string>iphoneos</string>
 </dict>
 </plist>
