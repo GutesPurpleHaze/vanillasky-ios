@@ -1,0 +1,1 @@
+error: Application extensions and any libraries they link to must be built with the `APPLICATION_EXTENSION_API_ONLY` build setting set to YES. (in target 'Teilen' from project 'VanillaSky')
