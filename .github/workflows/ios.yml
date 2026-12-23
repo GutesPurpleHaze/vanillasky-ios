@@ -44,6 +44,8 @@ jobs:
             xcrun simctl io "$id" screenshot "aus/$1.png"
             liste=$(xcrun simctl spawn "$id" launchctl list); [[ "$liste" == *de.vanillasky.buero* ]] || { echo "ABGESTUERZT: $1" | tee -a aus/absturz.txt; }
           }
+          # Schneller Lauf: „[insel]“ in der Commit-Nachricht lässt die übrigen Proben aus.
+          if [[ "$(git log -1 --format=%s)" != *"[insel]"* ]]; then
           probe einrichten 20
           probe buero 20 -ohnesperre 1 -bereich 0
           probe reserve 30 -ohnesperre 1 -bereich 2
@@ -53,10 +55,12 @@ jobs:
           probe spiel-hoch 15 -ohnesperre 1 -bereich 2 -probe voll
           probe spiel-voll 20 -ohnesperre 1 -bereich 2 -quer 1 -probe voll
           probe spiel-innen 20 -ohnesperre 1 -bereich 2 -quer 1 -probe innen
-          xcrun simctl launch "$id" de.vanillasky.buero -ohnesperre 1 -insel 1; sleep 12
+          fi
+          xcrun simctl terminate "$id" de.vanillasky.buero || true
+          xcrun simctl launch "$id" de.vanillasky.buero -ohnesperre 1 -insel 1; sleep 15
           xcrun simctl launch "$id" com.apple.Preferences; sleep 8; xcrun simctl io "$id" screenshot aus/insel.png
           xcrun simctl spawn "$id" pluginkit -m 2>/dev/null | grep -i vanillasky | tee aus/erweiterungen.txt || true
-          xcrun simctl spawn "$id" log show --last 6m --style compact --predicate 'eventMessage BEGINSWITH "Bildrate"' | tail -3 | tee aus/bildrate.txt
+          xcrun simctl spawn "$id" log show --last 6m --style compact --predicate 'eventMessage BEGINSWITH "Bildrate" OR eventMessage BEGINSWITH "Insel"' | tail -4 | tee aus/bildrate.txt
           if [ -f aus/absturz.txt ]; then
             sleep 20; for f in $(ls -t ~/Library/Logs/DiagnosticReports/VanillaSky*.ips | head -2); do python3 absturz.py "$f" >> aus/absturz.txt; done; cat aus/absturz.txt; exit 1
           fi

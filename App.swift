@@ -127,7 +127,10 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     if UserDefaults.standard.bool(forKey: "insel") {
-      _ = try? Activity.request(attributes: BueroAktivitaet(), content: ActivityContent(state: BueroAktivitaet.ContentState(stand: .beispiel, um: Date()), staleDate: nil))
+      do {
+        let a = try Activity.request(attributes: BueroAktivitaet(), content: ActivityContent(state: BueroAktivitaet.ContentState(stand: .beispiel, um: Date()), staleDate: nil))
+        NSLog("Insel: läuft \(a.id)")
+      } catch { NSLog("Insel: \(error)") }
     }
     if UserDefaults.standard.bool(forKey: "quer") { view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
   }
