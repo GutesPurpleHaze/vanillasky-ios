@@ -1,2 +1,0 @@
-/Users/runner/work/vanillasky-ios/vanillasky-ios/Schnellstart.swift:9: error: Unable to get name of variable declaration syntax
-2026-12-23 07:52:55.664 appintentsmetadataprocessor[14453:37649] error: At least one halting error produced during export. No AppIntents metadata have been exported and this target is not usable with AppIntents until errors are resolved.
