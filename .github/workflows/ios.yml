@@ -18,12 +18,13 @@ jobs:
           baue() { # sdk ziel ordner
             app="$3/VanillaSky.app"; mkdir -p "$app"
             xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Meldungen.swift Zugang.swift -o "$app/VanillaSky"
-            cp Info.plist Seite.js "$app/"; printf 'APPL????' > "$app/PkgInfo"
+            cp Info.plist Seite.js Spiel.js "$app/"; printf 'APPL????' > "$app/PkgInfo"
             sips -z 120 120 Icon.png --out "$app/Icon60@2x.png" >/dev/null
             sips -z 180 180 Icon.png --out "$app/Icon60@3x.png" >/dev/null
           }
           baue iphoneos arm64-apple-ios16.0 bau/Payload
           baue iphonesimulator "$(uname -m)-apple-ios16.0-simulator" sim
+          cp Probe.html sim/VanillaSky.app/
           mkdir aus
           mkdir probe; cp Zugang.swift probe/; cp pruefung.swift probe/main.swift; swiftc -swift-version 5 probe/*.swift -o probe/lauf; probe/lauf > aus/unterschrift.json
           (cd bau && zip -qry ../aus/VanillaSky.ipa Payload)
@@ -31,7 +32,7 @@ jobs:
       - name: Im Simulator starten
         run: |
           set -euo pipefail
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'] in ('iPhone 17 Pro','iPhone 16 Pro')][-1])")
           xcrun simctl bootstatus "$id" -b >/dev/null
           codesign -s - --force sim/VanillaSky.app
           xcrun simctl install "$id" sim/VanillaSky.app
@@ -45,6 +46,13 @@ jobs:
           probe einrichten 20
           probe buero 20 -ohnesperre 1 -bereich 0
           probe reserve 30 -ohnesperre 1 -bereich 2
+          probe reserve-quer 30 -ohnesperre 1 -bereich 2 -quer 1
+          probe buero-quer 25 -ohnesperre 1 -bereich 0 -quer 1
+          probe sperre-quer 15 -quer 1
+          probe spiel-hoch 15 -ohnesperre 1 -bereich 2 -probe voll
+          probe spiel-voll 20 -ohnesperre 1 -bereich 2 -quer 1 -probe voll
+          probe spiel-innen 20 -ohnesperre 1 -bereich 2 -quer 1 -probe innen
+          xcrun simctl spawn "$id" log show --last 6m --style compact --predicate 'eventMessage BEGINSWITH "Bildrate"' | tail -3 | tee aus/bildrate.txt
       - name: Ablegen
         if: always() && hashFiles('aus/VanillaSky.ipa') != ''
         run: |

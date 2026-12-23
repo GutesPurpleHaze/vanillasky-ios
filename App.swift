@@ -66,6 +66,14 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   private var einrichten: Bool { !Zugang.shared.eingerichtet }
 
   override var childForStatusBarStyle: UIViewController? { selectedViewController }
+  override var childForHomeIndicatorAutoHidden: UIViewController? { selectedViewController }
+  override var childForScreenEdgesDeferringSystemGestures: UIViewController? { selectedViewController }
+
+  /// Quer ersetzt sie die untere Leiste: Symbole auf der Seite ohne Kamera, wo ohnehin nichts stehen darf.
+  private let rand = UIStackView()
+  private var randLinks: NSLayoutConstraint!
+  private var randRechts: NSLayoutConstraint!
+  private var randWach = Date.distantPast
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -82,6 +90,7 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
       s.tabBarItem = UITabBarItem(title: b.titel, image: UIImage(systemName: b.symbol), tag: i)
       return s
     }
+    baueRand()
     delegate = self
     UNUserNotificationCenter.current().delegate = self
     // Für die Prüfung im Simulator: -bereich 2, -ohnesperre 1
@@ -90,14 +99,79 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
     sperre.isHidden = UserDefaults.standard.bool(forKey: "ohnesperre")
   }
 
+  #if targetEnvironment(simulator)
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    if UserDefaults.standard.bool(forKey: "quer") { view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+  }
+  #endif
+
   // Noch einmal auf den gewählten Bereich tippen führt an seinen Anfang, etwa aus einem Spiel zurück zur Übersicht.
   func tabBarController(_ t: UITabBarController, shouldSelect v: UIViewController) -> Bool {
     if v === selectedViewController { (v as? Seite)?.laden() }
     return true
   }
 
+  func tabBarController(_ t: UITabBarController, didSelect v: UIViewController) {
+    UISelectionFeedbackGenerator().selectionChanged()
+    seiteGeaendert()
+  }
+
+  private func baueRand() {
+    rand.axis = .vertical
+    rand.spacing = 14
+    rand.isHidden = true
+    rand.translatesAutoresizingMaskIntoConstraints = false
+    for (i, b) in Bereich.alle.enumerated() {
+      var stil = UIButton.Configuration.plain()
+      stil.image = UIImage(systemName: b.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19))
+      stil.background.cornerRadius = 12
+      let k = UIButton(configuration: stil, primaryAction: UIAction { [weak self] _ in self?.randGetippt(i) })
+      k.accessibilityLabel = b.titel
+      k.widthAnchor.constraint(equalToConstant: 48).isActive = true
+      k.heightAnchor.constraint(equalToConstant: 48).isActive = true
+      rand.addArrangedSubview(k)
+    }
+    view.addSubview(rand)
+    rand.centerYAnchor.constraint(equalTo: view.centerYAnchor).isActive = true
+    randLinks = rand.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 7)
+    randRechts = rand.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -7)
+  }
+
+  private func randGetippt(_ i: Int) {
+    // Im Spiel weckt der erste Tipp die Symbole nur, damit ein Daumen am Rand nicht das Spiel verlässt.
+    if (selectedViewController as? Seite)?.imSpiel == true, Date().timeIntervalSince(randWach) > 4 {
+      randWach = Date()
+      zeichneRand()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { [weak self] in self?.zeichneRand() }
+      return
+    }
+    UISelectionFeedbackGenerator().selectionChanged()
+    if i == selectedIndex { (selectedViewController as? Seite)?.laden() } else { zeige(i) }
+  }
+
+  private func zeichneRand() {
+    let ruhig = (selectedViewController as? Seite)?.imSpiel == true && Date().timeIntervalSince(randWach) > 4
+    for (i, v) in rand.arrangedSubviews.enumerated() {
+      guard let k = v as? UIButton else { continue }
+      k.configuration?.baseForegroundColor = i == selectedIndex ? gold : UIColor(white: 0.8, alpha: 1)
+      k.configuration?.background.backgroundColor = ruhig ? .clear : grund.withAlphaComponent(0.72)
+      k.isSelected = i == selectedIndex
+    }
+    UIView.animate(withDuration: 0.2) { self.rand.alpha = ruhig ? 0.35 : 1 }
+  }
+
+  /// Anderer Bereich oder andere Adresse: Leisten, Ränder und Bildschirmsperre passen sich an.
+  func seiteGeaendert() {
+    zeichneRand()
+    setNeedsUpdateOfHomeIndicatorAutoHidden()
+    setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    UIApplication.shared.isIdleTimerDisabled = (selectedViewController as? Seite)?.imSpiel == true && sperre.isHidden
+  }
+
   func zeige(_ i: Int) {
     selectedIndex = i
+    seiteGeaendert()
     (selectedViewController as? Seite)?.wiederDa()
   }
 
@@ -142,7 +216,10 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
     spaeter.isHidden = !einrichten
   }
 
-  @objc private func aufdecken() { sperre.isHidden = true }
+  @objc private func aufdecken() {
+    sperre.isHidden = true
+    seiteGeaendert()
+  }
 
   private func zu() {
     beschrifte()
@@ -235,12 +312,21 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     let quer = view.bounds.width > view.bounds.height
-    let weg = quer && (selectedViewController as? Seite)?.bereich.spiel == true
-    if tabBar.isHidden != weg { tabBar.isHidden = weg }
+    if tabBar.isHidden != quer {
+      if #available(iOS 18, *) { setTabBarHidden(quer, animated: false) } else { tabBar.isHidden = quer }
+    }
+    rand.isHidden = !quer
+    guard quer else { return }
+    // landscapeRight: Die Kamera ist links, also gehören die Symbole nach rechts.
+    let rechts = view.window?.windowScene?.interfaceOrientation != .landscapeLeft
+    (rechts ? randLinks : randRechts).isActive = false
+    (rechts ? randRechts : randLinks).isActive = true
+    if sperre.isHidden { view.bringSubviewToFront(rand) }
+    zeichneRand()
   }
 }
 
-final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
+final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, WKScriptMessageHandler {
   let bereich: Bereich
   private var start: URL { bereich.adresse }
   private var web: WKWebView!
@@ -269,6 +355,11 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     if bereich.adresse == Bereich.assistent, let js = Bundle.main.url(forResource: "Seite", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }), Zugang.shared.eingerichtet {
       einhaengen(k.userContentController, js)
     }
+    if let js = Bundle.main.url(forResource: "Spiel", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {
+      k.userContentController.add(self, contentWorld: .page, name: "vibrieren")
+      k.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+    volleBildrate(k.preferences)
     web = WKWebView(frame: view.bounds, configuration: k)
     web.isOpaque = false
     web.backgroundColor = grund
@@ -279,10 +370,14 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     web.uiDelegate = self
     web.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(web)
-    NSLayoutConstraint.activate([
-      web.topAnchor.constraint(equalTo: view.topAnchor), web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-      web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-    ])
+    web.topAnchor.constraint(equalTo: view.topAnchor).isActive = true
+    adresse = web.observe(\.url) { [weak self] _, _ in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.view.setNeedsLayout()
+        if let l = self.tabBarController as? Leiste, l.selectedViewController === self { l.seiteGeaendert() }
+      }
+    }
     baueHinweis()
     laedt.color = gold
     laedt.accessibilityLabel = "\(bereich.titel) wird geladen"
@@ -290,6 +385,62 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     view.addSubview(laedt)
     NSLayoutConstraint.activate([laedt.centerXAnchor.constraint(equalTo: view.centerXAnchor), laedt.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
     laden()
+  }
+
+  // ---- Hoch, quer und Spiel ----
+
+  private var adresse: NSKeyValueObservation?
+  private var kanten: [NSLayoutConstraint] = []
+  private var lage = -1
+
+  var imSpiel: Bool { web?.url?.path.hasPrefix("/games/") == true }
+  override var prefersHomeIndicatorAutoHidden: Bool { imSpiel }
+  override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { imSpiel ? .all : [] }
+
+  /// Seiten, die Kamera und Ecken selbst aussparen, bekommen quer die ganze Breite; bei Spielen sagt es die Spiele-Seite (?voll=1).
+  private var ganzeBreite: Bool {
+    guard let u = web.url, u.host == Bereich.buero.host else { return false }
+    return u.port == Bereich.buero.port || u.query?.contains("voll=1") == true
+  }
+
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    let quer = view.bounds.width > view.bounds.height
+    let neu = !quer ? 0 : ganzeBreite ? 1 : 2
+    if neu == lage { return }
+    lage = neu
+    NSLayoutConstraint.deactivate(kanten)
+    let sicher = view.safeAreaLayoutGuide
+    kanten = [
+      web.bottomAnchor.constraint(equalTo: quer ? view.bottomAnchor : sicher.bottomAnchor),
+      web.leadingAnchor.constraint(equalTo: neu == 2 ? sicher.leadingAnchor : view.leadingAnchor),
+      web.trailingAnchor.constraint(equalTo: neu == 2 ? sicher.trailingAnchor : view.trailingAnchor),
+    ]
+    NSLayoutConstraint.activate(kanten)
+  }
+
+  /// WebKit bremst Seiten auf 60 Bilder. Der Schalter dafür ist nicht öffentlich; fehlt er, bleibt es bei 60.
+  private func volleBildrate(_ p: WKPreferences) {
+    let liste = NSSelectorFromString("_features"), setze = NSSelectorFromString("_setEnabled:forFeature:")
+    let klasse: AnyObject = WKPreferences.self
+    guard klasse.responds(to: liste), p.responds(to: setze), let alle = klasse.perform(liste)?.takeUnretainedValue() as? [NSObject],
+          let f = alle.first(where: { $0.responds(to: NSSelectorFromString("key")) && $0.value(forKey: "key") as? String == "PreferPageRenderingUpdatesNear60FPSEnabled" }) else { return NSLog("Bildrate: Schalter fehlt") }
+    // nil als erster Wert heißt für den BOOL „aus“.
+    _ = p.perform(setze, with: nil, with: f)
+    NSLog("Bildrate: frei")
+  }
+
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == Bereich.buero.host, view.window != nil, let muster = m.body as? [Double] else { return }
+    // Wie im Browser: abwechselnd vibrieren und Pause, in Millisekunden.
+    var ab = 0.0
+    for (i, ms) in muster.enumerated() {
+      if i % 2 == 0, ms > 0 {
+        let art: UIImpactFeedbackGenerator.FeedbackStyle = ms <= 12 ? .light : ms <= 30 ? .medium : .heavy
+        DispatchQueue.main.asyncAfter(deadline: .now() + ab / 1000) { UIImpactFeedbackGenerator(style: art).impactOccurred() }
+      }
+      ab += ms
+    }
   }
 
   func wiederDa() { if isViewLoaded, !hinweis.isHidden { laden() } }
@@ -362,6 +513,13 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     hinweis.isHidden = true
     web.isHidden = false
     laedt.startAnimating()
+    #if targetEnvironment(simulator)
+    // Prüfseite ohne PC: -probe voll oder -probe innen, zeigt Ränder, Bildrate und Brücke.
+    if let art = UserDefaults.standard.string(forKey: "probe"), let html = Bundle.main.url(forResource: "Probe", withExtension: "html"), let text = try? String(contentsOf: html, encoding: .utf8) {
+      web.loadHTMLString(text, baseURL: URL(string: "https://\(start.host!):8446/games/probe/\(art == "voll" ? "?voll=1" : "")"))
+      return
+    }
+    #endif
     web.load(URLRequest(url: start, timeoutInterval: 15))
   }
 
@@ -415,6 +573,11 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
   // Jeder Bereich bleibt auf dem eigenen PC. Fremde Seiten öffnen in Safari, alles außer Webadressen bleibt zu.
   func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let u = a.request.url else { return decisionHandler(.cancel) }
+    // „Zu Wurzelwerk“ in einem Spiel: Den Hub gibt es am iPhone nicht, stattdessen kommt die Spiele-Seite.
+    if bereich.spiel, imSpiel, a.targetFrame?.isMainFrame != false, u.host == start.host, u.port != start.port, !u.path.hasPrefix("/games/") {
+      decisionHandler(.cancel)
+      return laden()
+    }
     // Eingebettete Rahmen (Spiele im Hub) entscheidet die Seite selbst.
     if a.shouldPerformDownload { return decisionHandler(eigene(u) || u.scheme == "blob" ? .download : .cancel) }
     if eigene(u) || u.scheme == "about" || u.scheme == "blob" || a.targetFrame?.isMainFrame == false { return decisionHandler(.allow) }

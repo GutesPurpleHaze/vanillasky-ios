@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0;background:#1d4a3a;color:#fff;font:15px system-ui}#s{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border:2px solid #e9b866;padding:10px;box-sizing:border-box}</style>
+<div id="s"></div><gamehub-player-tools>FEHLER: Spielplan sichtbar</gamehub-player-tools><div class="gh-towlie">Towlie (nur hoch)</div>
+<script>
+const z = []; const b = (t) => { z.push(t); if (z.length < 120) return requestAnimationFrame(b);
+  const d = z.slice(1).map((x, i) => x - z[i]).sort((a, c) => a - c);
+  document.getElementById('s').innerText = `Seite ${innerWidth} × ${innerHeight}\nVENUS ${window.VENUS}\nVibration ${navigator.vibrate([10, 30, 20])}\nBild alle ${d[60].toFixed(1)} ms\nController ${typeof navigator.getGamepads}`; };
+setTimeout(() => requestAnimationFrame(b), 1500);
+</script>
