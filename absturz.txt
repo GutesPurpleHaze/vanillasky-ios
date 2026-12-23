@@ -1,0 +1,5 @@
+ABGESTUERZT: buero
+ABGESTUERZT: buero-quer
+ABGESTUERZT: sperre-quer
+ABGESTUERZT: spiel-hoch
+ABGESTUERZT: spiel-voll
