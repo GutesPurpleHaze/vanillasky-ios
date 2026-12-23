@@ -1,0 +1,27 @@
+name: VanillaSky
+options:
+  bundleIdPrefix: de.vanillasky
+  developmentLanguage: de
+  deploymentTarget: { iOS: "18.0" }
+settings:
+  SWIFT_VERSION: "5"
+  CODE_SIGNING_ALLOWED: "NO"
+  TARGETED_DEVICE_FAMILY: "1"
+  SWIFT_EMIT_LOC_STRINGS: "NO"
+targets:
+  VanillaSky:
+    type: application
+    platform: iOS
+    sources: [App.swift, Meldungen.swift, Zugang.swift, Gemeinsam.swift, Schnellstart.swift, { path: Seite.js, buildPhase: resources }, { path: Spiel.js, buildPhase: resources }, { path: Geteilt.js, buildPhase: resources }, { path: bilder, type: group, buildPhase: resources }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: de.vanillasky.buero, INFOPLIST_FILE: Info.plist }
+    dependencies: [{ target: Widget }, { target: Teilen }]
+  Widget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget/Widget.swift, Gemeinsam.swift]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: de.vanillasky.buero.widget, INFOPLIST_FILE: Widget/Info.plist }
+  Teilen:
+    type: app-extension
+    platform: iOS
+    sources: [Teilen/Teilen.swift, Gemeinsam.swift]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: de.vanillasky.buero.teilen, INFOPLIST_FILE: Teilen/Info.plist, APPLICATION_EXTENSION_API_ONLY: "NO" }

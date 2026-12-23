@@ -1,0 +1,7 @@
+bilder/
+dd/
+sim/
+bau/
+aus/
+*.xcodeproj
+*.log

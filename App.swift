@@ -1,13 +1,28 @@
 // VanillaSky fürs iPhone: mehrere Bereiche (Info.plist, „Bereiche“), jeder zeigt eine Webseite im Vollbild. Alles andere
 // machen die Seiten selbst, deshalb muss die App bei Änderungen daran nicht neu gebaut werden. Gebaut ohne Xcode-Projekt (.github/workflows/ios.yml).
 import UIKit
+import ActivityKit
+import AppIntents
 import AVFoundation
+import BackgroundTasks
 import UserNotifications
 import VisionKit
 import WebKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: Insel.abruf, using: .main) { aufgabe in
+      let t = Task { @MainActor in
+        Insel.shared.plane()
+        await Insel.shared.frische()
+        aufgabe.setTaskCompleted(success: true)
+      }
+      aufgabe.expirationHandler = { t.cancel() }
+    }
+    return true
+  }
+
   func application(_ app: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
     let c = UISceneConfiguration(name: nil, sessionRole: s.role)
     c.delegateClass = SceneDelegate.self
@@ -23,12 +38,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window = UIWindow(windowScene: scene)
     window?.rootViewController = Leiste()
     window?.makeKeyAndVisible()
+    if let k = options.shortcutItem { Wunsch.offen = .aus(k.type) } else if let u = options.urlContexts.first?.url { Wunsch.offen = .aus(u.host) }
+  }
+
+  func windowScene(_ s: UIWindowScene, performActionFor k: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+    Wunsch.offen = .aus(k.type)
+    completionHandler(true)
   }
 
   private var leiste: Leiste? { window?.rootViewController as? Leiste }
 
-  // vanillasky:// (Tipp auf eine Mitteilung) holt nur das Büro nach vorn; aus der Adresse wird nichts übernommen.
-  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { leiste?.zeige(0) }
+  // vanillasky:// (Tipp auf eine Mitteilung) holt das Büro nach vorn; aus der Adresse gelten nur feste Wörter.
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { Wunsch.offen = .aus(contexts.first?.url.host) }
 
   func sceneDidEnterBackground(_ scene: UIScene) { leiste?.verlassen() }
   func sceneWillEnterForeground(_ scene: UIScene) { leiste?.zurueck() }
@@ -93,6 +114,7 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
     baueRand()
     UIDevice.current.beginGeneratingDeviceOrientationNotifications()
     NotificationCenter.default.addObserver(self, selector: #selector(gedreht), name: UIDevice.orientationDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(erledige), name: Wunsch.neu, object: nil)
     delegate = self
     UNUserNotificationCenter.current().delegate = self
     // Für die Prüfung im Simulator: -bereich 2, -ohnesperre 1
@@ -104,6 +126,9 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   #if targetEnvironment(simulator)
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    if UserDefaults.standard.bool(forKey: "insel") {
+      _ = try? Activity.request(attributes: BueroAktivitaet(), content: ActivityContent(state: BueroAktivitaet.ContentState(stand: .beispiel, um: Date()), staleDate: nil))
+    }
     if UserDefaults.standard.bool(forKey: "quer") { view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
   }
   #endif
@@ -231,6 +256,7 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
 
   func verlassen() {
     seit = Date()
+    Insel.shared.verlassen()
     meldungen.stopp()
     // Verdeckt auch das Bild in der App-Übersicht.
     if !einrichten { zu() }
@@ -261,7 +287,87 @@ final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerV
   private func fertig() {
     aufdecken()
     viewControllers?.forEach { ($0 as? Seite)?.entsperrt() }
+    Insel.shared.start()
+    erledige()
+    Task {
+      await holeGeteiltes()
+      await merkeSpiele()
+    }
     meldungen.start { [weak self] in self?.selectedIndex == 0 && self?.sperre.isHidden == true }
+  }
+
+  // ---- Schnellstart, Siri, Teilen-Menü ----
+
+  @objc private func erledige() {
+    guard isViewLoaded, sperre.isHidden, let w = Wunsch.offen else { return }
+    Wunsch.offen = nil
+    if presentedViewController is UIAlertController { dismiss(animated: false) }
+    switch w {
+    case .bereich(let i):
+      zeige(i)
+      if i == 1 { Task { await holeGeteiltes() } }
+    case .spiel(let id):
+      zeige(2)
+      Task {
+        do {
+          _ = try await buero("/api/venus/start", ["id": id])
+          UINotificationFeedbackGenerator().notificationOccurred(.success)
+          if let s = PCSpiel.alle.first(where: { $0.id == id }) {
+            // Das zuletzt gestartete Spiel steht beim langen Drücken aufs Symbol.
+            UIApplication.shared.shortcutItems = [UIApplicationShortcutItem(type: "spiel.\(s.id)", localizedTitle: s.titel, localizedSubtitle: "Am PC starten", icon: UIApplicationShortcutIcon(systemImageName: "play.fill"))]
+          }
+        } catch { melde("Spiel nicht gestartet", error.localizedDescription) }
+      }
+    }
+  }
+
+  private func melde(_ titel: String, _ text: String) {
+    guard presentedViewController == nil else { return }
+    let a = UIAlertController(title: titel, message: text, preferredStyle: .alert)
+    a.addAction(UIAlertAction(title: "OK", style: .default))
+    present(a, animated: true)
+  }
+
+  /// Fragt das Büro mit der Sitzung der App; ist sie abgelaufen, einmal mit Face ID erneuern.
+  private func buero(_ pfad: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+    let basis = Bereich.buero, speicher = WKWebsiteDataStore.default().httpCookieStore
+    for versuch in 0..<2 {
+      var r = URLRequest(url: URL(string: pfad, relativeTo: basis)!.absoluteURL)
+      r.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: await speicher.allCookies().filter { $0.domain == basis.host && $0.path == "/" })
+      if let body {
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(basis.herkunft, forHTTPHeaderField: "Origin")
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+      }
+      let (daten, antwort) = try await Meldungen.netz.data(for: r)
+      let j = (try? JSONSerialization.jsonObject(with: daten)) as? [String: Any] ?? [:]
+      let code = (antwort as? HTTPURLResponse)?.statusCode
+      if code == 200 { return j }
+      guard code == 401, versuch == 0, Zugang.shared.eingerichtet, Zugang.shared.offen else { throw Meldung(text: j["error"] as? String ?? "Dein PC hat nicht geantwortet.") }
+      for k in try await Zugang.shared.bueroSitzung(assistent: Bereich.assistent, buero: basis) { await speicher.setCookie(k) }
+    }
+    throw Meldung(text: "Das Büro hat dich nicht angemeldet.")
+  }
+
+  private func holeGeteiltes() async {
+    guard let j = try? await buero("/api/geteilt", [:]) else { return }
+    let text = j["text"] as? String ?? "", bilder = j["bilder"] as? [String] ?? []
+    if text.isEmpty && bilder.isEmpty { return }
+    zeige(1)
+    if await (viewControllers?[1] as? Seite)?.legeHinein(text, bilder) != true { melde("Nicht übernommen", "Teile es bitte noch einmal, wenn der Assistent geladen ist.") }
+  }
+
+  /// Für Siri und Kurzbefehle: welche PC-Spiele es gibt.
+  private func merkeSpiele() async {
+    guard let liste = try? await buero("/api/venus/spiele")["spiele"] as? [[String: Any]] else { return }
+    let neu = liste.compactMap { s -> PCSpiel? in
+      guard s["hub"] == nil, let id = s["id"] as? String, let titel = s["titel"] as? String else { return nil }
+      return PCSpiel(id: id, titel: titel)
+    }
+    if neu.isEmpty || neu.map(\.titel) == PCSpiel.alle.map(\.titel) { return }
+    PCSpiel.alle = neu
+    Kurzbefehle.updateAppShortcutParameters()
   }
 
   // Auch bei offener App zeigen; ein Tipp führt ins Büro.
@@ -453,6 +559,13 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
       }
       ab += ms
     }
+  }
+
+  /// Nur im Assistenten: Geteiltes ins Eingabefeld legen (Geteilt.js).
+  func legeHinein(_ text: String, _ bilder: [String]) async -> Bool {
+    loadViewIfNeeded()
+    guard let js = Bundle.main.url(forResource: "Geteilt", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) else { return false }
+    return (try? await web.callAsyncJavaScript(js, arguments: ["text": text, "bilder": bilder], contentWorld: .page)) as? Bool ?? false
   }
 
   func wiederDa() { if isViewLoaded, !hinweis.isHidden { laden() } }

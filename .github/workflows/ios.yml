@@ -8,24 +8,25 @@ jobs:
   bauen:
     # Intel, weil die Macs mit Apple-Chip oft stundenlang belegt sind.
     runs-on: macos-15-intel
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Bauen
         run: |
           set -euo pipefail
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
-          baue() { # sdk ziel ordner
-            app="$3/VanillaSky.app"; mkdir -p "$app"
-            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Meldungen.swift Zugang.swift -o "$app/VanillaSky"
-            cp Info.plist Seite.js Spiel.js "$app/"; printf 'APPL????' > "$app/PkgInfo"
-            sips -z 120 120 Icon.png --out "$app/Icon60@2x.png" >/dev/null
-            sips -z 180 180 Icon.png --out "$app/Icon60@3x.png" >/dev/null
+          mkdir -p aus bilder; xcodebuild -version > aus/xcode.txt
+          sips -z 120 120 Icon.png --out bilder/Icon60@2x.png >/dev/null
+          sips -z 180 180 Icon.png --out bilder/Icon60@3x.png >/dev/null
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen >/dev/null; xcodegen -q
+          baue() { # sdk weiteres
+            xcodebuild -project VanillaSky.xcodeproj -scheme VanillaSky -configuration Release -sdk "$1" -derivedDataPath dd "${@:2}" build > "$1.log" 2>&1 || { grep -E "error:|Error" "$1.log" | sort -u | head -60 | tee aus/fehler.txt; exit 1; }
           }
-          baue iphoneos arm64-apple-ios16.0 bau/Payload
-          baue iphonesimulator "$(uname -m)-apple-ios16.0-simulator" sim
-          cp Probe.html sim/VanillaSky.app/
-          mkdir aus
+          baue iphoneos
+          baue iphonesimulator ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)"
+          mkdir -p bau/Payload; cp -R dd/Build/Products/Release-iphoneos/VanillaSky.app bau/Payload/
+          cp -R dd/Build/Products/Release-iphonesimulator sim; cp Probe.html sim/VanillaSky.app/
+          (cd bau/Payload/VanillaSky.app && ls . PlugIns PlugIns/*.appex; ls -d Metadata.appintents PlugIns/Widget.appex/Metadata.appintents) > aus/inhalt.txt
           mkdir probe; cp Zugang.swift probe/; cp pruefung.swift probe/main.swift; swiftc -swift-version 5 probe/*.swift -o probe/lauf; probe/lauf > aus/unterschrift.json
           (cd bau && zip -qry ../aus/VanillaSky.ipa Payload)
           lipo -info bau/Payload/VanillaSky.app/VanillaSky; plutil -lint bau/Payload/VanillaSky.app/Info.plist
@@ -34,14 +35,14 @@ jobs:
           set -euo pipefail
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'] in ('iPhone 17 Pro','iPhone 16 Pro')][-1])")
           xcrun simctl bootstatus "$id" -b >/dev/null
-          codesign -s - --force sim/VanillaSky.app
+          codesign -s - --force --deep sim/VanillaSky.app
           xcrun simctl install "$id" sim/VanillaSky.app
           probe() { # bild warten argumente
             xcrun simctl terminate "$id" de.vanillasky.buero 2>/dev/null || true
             xcrun simctl launch "$id" de.vanillasky.buero "${@:3}"
             sleep "$2"
             xcrun simctl io "$id" screenshot "aus/$1.png"
-            xcrun simctl spawn "$id" launchctl list | grep -q de.vanillasky.buero || { echo "ABGESTUERZT: $1" | tee -a aus/absturz.txt; }
+            liste=$(xcrun simctl spawn "$id" launchctl list); [[ "$liste" == *de.vanillasky.buero* ]] || { echo "ABGESTUERZT: $1" | tee -a aus/absturz.txt; }
           }
           probe einrichten 20
           probe buero 20 -ohnesperre 1 -bereich 0
@@ -52,12 +53,15 @@ jobs:
           probe spiel-hoch 15 -ohnesperre 1 -bereich 2 -probe voll
           probe spiel-voll 20 -ohnesperre 1 -bereich 2 -quer 1 -probe voll
           probe spiel-innen 20 -ohnesperre 1 -bereich 2 -quer 1 -probe innen
+          xcrun simctl launch "$id" de.vanillasky.buero -ohnesperre 1 -insel 1; sleep 12
+          xcrun simctl launch "$id" com.apple.Preferences; sleep 8; xcrun simctl io "$id" screenshot aus/insel.png
+          xcrun simctl spawn "$id" pluginkit -m 2>/dev/null | grep -i vanillasky | tee aus/erweiterungen.txt || true
           xcrun simctl spawn "$id" log show --last 6m --style compact --predicate 'eventMessage BEGINSWITH "Bildrate"' | tail -3 | tee aus/bildrate.txt
           if [ -f aus/absturz.txt ]; then
             sleep 20; for f in $(ls -t ~/Library/Logs/DiagnosticReports/VanillaSky*.ips | head -2); do python3 absturz.py "$f" >> aus/absturz.txt; done; cat aus/absturz.txt; exit 1
           fi
       - name: Ablegen
-        if: always() && hashFiles('aus/VanillaSky.ipa') != ''
+        if: always()
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com

@@ -7,7 +7,7 @@ import WebKit
 @MainActor
 final class Meldungen {
   private var lauf: Task<Void, Never>?
-  private static let netz: URLSession = {
+  static let netz: URLSession = {
     let k = URLSessionConfiguration.ephemeral
     k.httpShouldSetCookies = false
     k.timeoutIntervalForRequest = 40
