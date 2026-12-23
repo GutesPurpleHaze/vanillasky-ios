@@ -81,6 +81,7 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
   private var start: URL { bereich.adresse }
   private var web: WKWebView!
   private let hinweis = UIStackView()
+  private let laedt = UIActivityIndicatorView(style: .large)
   private var ladungen: [WKDownload: URL] = [:]
 
   init(_ b: Bereich) {
@@ -112,6 +113,11 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
       web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
     baueHinweis()
+    laedt.color = gold
+    laedt.accessibilityLabel = "\(bereich.titel) wird geladen"
+    laedt.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(laedt)
+    NSLayoutConstraint.activate([laedt.centerXAnchor.constraint(equalTo: view.centerXAnchor), laedt.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
     laden()
   }
 
@@ -120,6 +126,7 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
   @objc private func laden() {
     hinweis.isHidden = true
     web.isHidden = false
+    laedt.startAnimating()
     web.load(URLRequest(url: start, timeoutInterval: 15))
   }
 
@@ -152,7 +159,10 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     ])
   }
 
+  func webView(_ w: WKWebView, didCommit n: WKNavigation!) { laedt.stopAnimating() }
+
   private func zeigeHinweis() {
+    laedt.stopAnimating()
     web.isHidden = true
     hinweis.isHidden = false
   }
