@@ -6,13 +6,15 @@ permissions:
   contents: write
 jobs:
   bauen:
-    runs-on: macos-latest
-    timeout-minutes: 20
+    # Intel, weil die Macs mit Apple-Chip oft stundenlang belegt sind.
+    runs-on: macos-15-intel
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Bauen
         run: |
           set -euo pipefail
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
           baue() { # sdk ziel ordner
             app="$3/VanillaSky.app"; mkdir -p "$app"
             xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Zugang.swift -o "$app/VanillaSky"
