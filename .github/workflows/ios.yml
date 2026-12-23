@@ -1,0 +1,52 @@
+name: iPhone-App
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  bauen:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen
+        run: |
+          set -euo pipefail
+          baue() { # sdk ziel ordner
+            app="$3/VanillaSky.app"; mkdir -p "$app"
+            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift -o "$app/VanillaSky"
+            cp Info.plist "$app/"; printf 'APPL????' > "$app/PkgInfo"
+            sips -z 120 120 Icon.png --out "$app/Icon60@2x.png" >/dev/null
+            sips -z 180 180 Icon.png --out "$app/Icon60@3x.png" >/dev/null
+          }
+          baue iphoneos arm64-apple-ios16.0 bau/Payload
+          baue iphonesimulator "$(uname -m)-apple-ios16.0-simulator" sim
+          mkdir aus; (cd bau && zip -qry ../aus/VanillaSky.ipa Payload)
+          lipo -info bau/Payload/VanillaSky.app/VanillaSky; plutil -lint bau/Payload/VanillaSky.app/Info.plist
+      - name: Im Simulator starten
+        run: |
+          set -euo pipefail
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          xcrun simctl bootstatus "$id" -b >/dev/null
+          probe() { # adresse bild
+            plutil -replace BueroAdresse -string "$1" sim/VanillaSky.app/Info.plist
+            codesign -s - --force sim/VanillaSky.app
+            xcrun simctl install "$id" sim/VanillaSky.app
+            xcrun simctl launch "$id" de.vanillasky.buero
+            sleep 25
+            xcrun simctl io "$id" screenshot "aus/$2.png"
+            xcrun simctl spawn "$id" launchctl list | grep de.vanillasky.buero
+            xcrun simctl terminate "$id" de.vanillasky.buero
+          }
+          probe https://buero.invalid/ nicht-erreichbar
+          probe https://example.com/ seite
+          sleep 3; xcrun simctl io "$id" screenshot aus/startbildschirm.png
+      - name: Ablegen
+        if: always() && hashFiles('aus/VanillaSky.ipa') != ''
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          if git fetch -q origin bau; then git worktree add -q ablage FETCH_HEAD; else git worktree add -q --orphan -b ablage ablage; fi
+          cp aus/* ablage/ && cd ablage && git add . && git commit -qm "App aus ${GITHUB_SHA::7}"
+          git push -q origin HEAD:refs/heads/bau
