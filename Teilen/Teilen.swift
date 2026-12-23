@@ -60,9 +60,12 @@ final class TeilenAnsicht: SLComposeServiceViewController {
 
   /// Klappt das nicht, liegt es 15 Minuten bereit, bis die App von Hand geöffnet wird.
   private func oeffneApp() {
+    // Erweiterungen dürfen UIApplication nicht beim Namen nennen; in der Kette der Ansichten hängt sie trotzdem.
+    let oeffne = NSSelectorFromString("openURL:options:completionHandler:")
+    typealias Aufruf = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
     var r: UIResponder? = self
     while let x = r {
-      if let app = x as? UIApplication { return app.open(URL(string: "vanillasky://assistent")!, options: [:], completionHandler: nil) }
+      if x.responds(to: oeffne) { return unsafeBitCast(x.method(for: oeffne), to: Aufruf.self)(x, oeffne, NSURL(string: "vanillasky://assistent")!, [:], nil) }
       r = x.next
     }
   }

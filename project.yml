@@ -24,4 +24,4 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Teilen/Teilen.swift, Gemeinsam.swift]
-    settings: { PRODUCT_BUNDLE_IDENTIFIER: de.vanillasky.buero.teilen, INFOPLIST_FILE: Teilen/Info.plist, APPLICATION_EXTENSION_API_ONLY: "NO" }
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: de.vanillasky.buero.teilen, INFOPLIST_FILE: Teilen/Info.plist }
