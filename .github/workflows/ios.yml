@@ -15,14 +15,16 @@ jobs:
           set -euo pipefail
           baue() { # sdk ziel ordner
             app="$3/VanillaSky.app"; mkdir -p "$app"
-            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift -o "$app/VanillaSky"
-            cp Info.plist "$app/"; printf 'APPL????' > "$app/PkgInfo"
+            xcrun -sdk "$1" swiftc -O -swift-version 5 -parse-as-library -target "$2" -sdk "$(xcrun -sdk "$1" --show-sdk-path)" App.swift Zugang.swift -o "$app/VanillaSky"
+            cp Info.plist Seite.js "$app/"; printf 'APPL????' > "$app/PkgInfo"
             sips -z 120 120 Icon.png --out "$app/Icon60@2x.png" >/dev/null
             sips -z 180 180 Icon.png --out "$app/Icon60@3x.png" >/dev/null
           }
           baue iphoneos arm64-apple-ios16.0 bau/Payload
           baue iphonesimulator "$(uname -m)-apple-ios16.0-simulator" sim
-          mkdir aus; (cd bau && zip -qry ../aus/VanillaSky.ipa Payload)
+          mkdir aus
+          mkdir probe; cp Zugang.swift probe/; cp pruefung.swift probe/main.swift; swiftc -swift-version 5 probe/*.swift -o probe/lauf; probe/lauf > aus/unterschrift.json
+          (cd bau && zip -qry ../aus/VanillaSky.ipa Payload)
           lipo -info bau/Payload/VanillaSky.app/VanillaSky; plutil -lint bau/Payload/VanillaSky.app/Info.plist
       - name: Im Simulator starten
         run: |
@@ -31,25 +33,21 @@ jobs:
           xcrun simctl bootstatus "$id" -b >/dev/null
           codesign -s - --force sim/VanillaSky.app
           xcrun simctl install "$id" sim/VanillaSky.app
-          probe() { # bereich bild
-            xcrun simctl launch "$id" de.vanillasky.buero -bereich "$1"
-            sleep "$3"
-            xcrun simctl io "$id" screenshot "aus/$2.png"
+          probe() { # bild warten argumente
+            xcrun simctl terminate "$id" de.vanillasky.buero 2>/dev/null || true
+            xcrun simctl launch "$id" de.vanillasky.buero "${@:3}"
+            sleep "$2"
+            xcrun simctl io "$id" screenshot "aus/$1.png"
             xcrun simctl spawn "$id" launchctl list | grep de.vanillasky.buero
           }
-          probe 0 buero 25
-          # Tipp auf eine Mitteilung: aus einem anderen Bereich zurück ins Büro
-          xcrun simctl terminate "$id" de.vanillasky.buero; probe 3 pc-spiele 5
-          xcrun simctl openurl "$id" vanillasky:// || true; sleep 4; xcrun simctl io "$id" screenshot aus/mitteilung.png
-          xcrun simctl terminate "$id" de.vanillasky.buero
-          plutil -replace Bereiche.2.Adresse -string https://example.com/ sim/VanillaSky.app/Info.plist
-          codesign -s - --force sim/VanillaSky.app; xcrun simctl install "$id" sim/VanillaSky.app
-          probe 2 spiele 15
+          probe einrichten 20
+          probe buero 20 -ohnesperre 1 -bereich 0
+          probe reserve 30 -ohnesperre 1 -bereich 2
       - name: Ablegen
         if: always() && hashFiles('aus/VanillaSky.ipa') != ''
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           if git fetch -q origin bau; then git worktree add -q ablage FETCH_HEAD; else git worktree add -q --orphan -b ablage ablage; fi
-          cp aus/* ablage/ && cd ablage && git add . && git commit -qm "App aus ${GITHUB_SHA::7}"
+          rm -f ablage/*.png && cp aus/* ablage/ && cd ablage && git add -A . && git commit -qm "App aus ${GITHUB_SHA::7}"
           git push -q origin HEAD:refs/heads/bau

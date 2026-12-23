@@ -1,6 +1,8 @@
 // VanillaSky fürs iPhone: mehrere Bereiche (Info.plist, „Bereiche“), jeder zeigt eine Webseite im Vollbild. Alles andere
 // machen die Seiten selbst, deshalb muss die App bei Änderungen daran nicht neu gebaut werden. Gebaut ohne Xcode-Projekt (.github/workflows/ios.yml).
 import UIKit
+import AVFoundation
+import VisionKit
 import WebKit
 
 @main
@@ -22,14 +24,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window?.makeKeyAndVisible()
   }
 
-  // vanillasky:// (Tipp auf eine Mitteilung) holt nur das Büro nach vorn; aus der Adresse wird nichts übernommen.
-  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-    guard let leiste = window?.rootViewController as? Leiste else { return }
-    leiste.selectedIndex = 0
-    (leiste.selectedViewController as? Seite)?.wiederDa()
-  }
+  private var leiste: Leiste? { window?.rootViewController as? Leiste }
 
-  func sceneWillEnterForeground(_ scene: UIScene) { ((window?.rootViewController as? Leiste)?.selectedViewController as? Seite)?.wiederDa() }
+  // vanillasky:// (Tipp auf eine Mitteilung) holt nur das Büro nach vorn; aus der Adresse wird nichts übernommen.
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { leiste?.zeige(0) }
+
+  func sceneDidEnterBackground(_ scene: UIScene) { leiste?.verlassen() }
+  func sceneWillEnterForeground(_ scene: UIScene) { leiste?.zurueck() }
+  func sceneDidBecomeActive(_ scene: UIScene) { leiste?.entsperreWennNoetig() }
 }
 
 private let grund = UIColor(red: 0x0D / 255, green: 0x0A / 255, blue: 0x09 / 255, alpha: 1)
@@ -39,14 +41,28 @@ struct Bereich {
   let titel: String, symbol: String, adresse: URL, hinweis: String
   /// Spiele nutzen im Querformat den ganzen Bildschirm.
   let spiel: Bool
+  /// Zeigt der Bereich, wenn der PC nicht antwortet.
+  let reserve: URL?
 
   static let alle: [Bereich] = (Bundle.main.object(forInfoDictionaryKey: "Bereiche") as! [[String: Any]]).map {
     Bereich(titel: $0["Titel"] as! String, symbol: $0["Symbol"] as! String, adresse: URL(string: $0["Adresse"] as! String)!,
-            hinweis: $0["Hinweis"] as! String, spiel: $0["Spiel"] as? Bool ?? false)
+            hinweis: $0["Hinweis"] as! String, spiel: $0["Spiel"] as? Bool ?? false, reserve: ($0["Reserve"] as? String).flatMap { URL(string: $0) })
   }
+  static var buero: URL { alle[0].adresse }
+  static var assistent: URL { alle[1].adresse }
+  /// Nur diese Rechner öffnet die App selbst: der PC (alle Bereiche) und die Reserve.
+  static let rechner = Set(alle.flatMap { [$0.adresse.host, $0.reserve?.host] }.compactMap { $0 })
 }
 
-final class Leiste: UITabBarController {
+final class Leiste: UITabBarController, UITabBarControllerDelegate, DataScannerViewControllerDelegate {
+  private let sperre = UIView()
+  private let sperrText = UILabel()
+  private let sperrKnopf = UIButton(configuration: .filled())
+  private let spaeter = UIButton(configuration: .plain())
+  private var seit: Date?
+  private var laeuft = false
+  private var einrichten: Bool { !Zugang.shared.eingerichtet }
+
   override var childForStatusBarStyle: UIViewController? { selectedViewController }
 
   override func viewDidLoad() {
@@ -64,8 +80,143 @@ final class Leiste: UITabBarController {
       s.tabBarItem = UITabBarItem(title: b.titel, image: UIImage(systemName: b.symbol), tag: i)
       return s
     }
-    // Für die Prüfung im Simulator: -bereich 2
+    delegate = self
+    // Für die Prüfung im Simulator: -bereich 2, -ohnesperre 1
     selectedIndex = min(UserDefaults.standard.integer(forKey: "bereich"), Bereich.alle.count - 1)
+    baueSperre()
+    sperre.isHidden = UserDefaults.standard.bool(forKey: "ohnesperre")
+  }
+
+  // Noch einmal auf den gewählten Bereich tippen führt an seinen Anfang, etwa aus einem Spiel zurück zur Übersicht.
+  func tabBarController(_ t: UITabBarController, shouldSelect v: UIViewController) -> Bool {
+    if v === selectedViewController { (v as? Seite)?.laden() }
+    return true
+  }
+
+  func zeige(_ i: Int) {
+    selectedIndex = i
+    (selectedViewController as? Seite)?.wiederDa()
+  }
+
+  // ---- Sperre: ein Face ID für alle Bereiche ----
+
+  private func baueSperre() {
+    sperre.backgroundColor = grund
+    let titel = UILabel()
+    titel.text = "VanillaSky"
+    titel.font = .preferredFont(forTextStyle: .largeTitle)
+    titel.textColor = gold
+    sperrText.font = .preferredFont(forTextStyle: .body)
+    sperrText.textColor = UIColor(red: 0xF1 / 255, green: 0xEB / 255, blue: 0xE3 / 255, alpha: 1)
+    for l in [titel, sperrText] { l.numberOfLines = 0; l.textAlignment = .center; l.adjustsFontForContentSizeCategory = true }
+    sperrKnopf.configuration?.baseBackgroundColor = gold
+    sperrKnopf.configuration?.baseForegroundColor = grund
+    sperrKnopf.configuration?.buttonSize = .large
+    sperrKnopf.addTarget(self, action: #selector(sperreGetippt), for: .touchUpInside)
+    spaeter.configuration?.title = "Später"
+    spaeter.configuration?.baseForegroundColor = gold
+    spaeter.addTarget(self, action: #selector(aufdecken), for: .touchUpInside)
+    let stapel = UIStackView(arrangedSubviews: [titel, sperrText, sperrKnopf, spaeter])
+    stapel.axis = .vertical
+    stapel.spacing = 20
+    stapel.translatesAutoresizingMaskIntoConstraints = false
+    sperre.addSubview(stapel)
+    sperre.frame = view.bounds
+    sperre.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    sperre.accessibilityViewIsModal = true
+    view.addSubview(sperre)
+    NSLayoutConstraint.activate([
+      stapel.centerYAnchor.constraint(equalTo: sperre.centerYAnchor),
+      stapel.leadingAnchor.constraint(equalTo: sperre.safeAreaLayoutGuide.leadingAnchor, constant: 28),
+      stapel.trailingAnchor.constraint(equalTo: sperre.safeAreaLayoutGuide.trailingAnchor, constant: -28),
+    ])
+    beschrifte()
+  }
+
+  private func beschrifte(_ fehler: String? = nil) {
+    sperrText.text = fehler ?? (einrichten ? "Richte einmal Face ID ein. Danach bist du damit im Büro und beim Assistenten angemeldet.\n\nÖffne am PC Wurzelwerk › Einstellungen › Handy › „Assistent am Handy“ und scanne den QR-Code dort." : "")
+    sperrKnopf.configuration?.title = einrichten ? "QR-Code scannen" : "Mit Face ID öffnen"
+    spaeter.isHidden = !einrichten
+  }
+
+  @objc private func aufdecken() { sperre.isHidden = true }
+
+  private func zu() {
+    beschrifte()
+    view.bringSubviewToFront(sperre)
+    sperre.isHidden = false
+  }
+
+  func verlassen() {
+    seit = Date()
+    // Verdeckt auch das Bild in der App-Übersicht.
+    if !einrichten { zu() }
+  }
+
+  func zurueck() {
+    if einrichten { (selectedViewController as? Seite)?.wiederDa(); return }
+    // Dieselbe Frist wie beim Assistenten.
+    if let seit, Date().timeIntervalSince(seit) < 60, Zugang.shared.offen { fertig() } else { Zugang.shared.sperren() }
+  }
+
+  func entsperreWennNoetig() { if !sperre.isHidden, !einrichten, presentedViewController == nil { oeffne() } }
+
+  @objc private func sperreGetippt() { if einrichten { scanne() } else { oeffne() } }
+
+  private func oeffne() {
+    if laeuft { return }
+    laeuft = true
+    Task {
+      do {
+        try await Zugang.shared.entsperren()
+        fertig()
+      } catch { beschrifte() }
+      laeuft = false
+    }
+  }
+
+  private func fertig() {
+    aufdecken()
+    viewControllers?.forEach { ($0 as? Seite)?.entsperrt() }
+  }
+
+  private func scanne() {
+    guard DataScannerViewController.isSupported else { return beschrifte("Dieses Gerät kann den QR-Code nicht scannen.") }
+    guard DataScannerViewController.isAvailable else {
+      Task {
+        if await AVCaptureDevice.requestAccess(for: .video) { scanne() } else { beschrifte("Erlaube VanillaSky die Kamera: Einstellungen › Apps › VanillaSky.") }
+      }
+      return
+    }
+    let s = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
+    s.delegate = self
+    present(s, animated: true) { try? s.startScanning() }
+  }
+
+  func dataScanner(_ s: DataScannerViewController, didAdd neu: [RecognizedItem], allItems: [RecognizedItem]) {
+    for case .barcode(let b) in neu {
+      // Nur der Code dieses PCs: https://<PC>/assistent#neu-<32 Zeichen>
+      guard let t = b.payloadStringValue, let u = URL(string: t), u.scheme == "https", u.host == Bereich.assistent.host,
+            let teil = u.fragment, teil.range(of: "^neu-[a-f0-9]{32}$", options: .regularExpression) != nil else { continue }
+      let code = String(teil.dropFirst(4))
+      s.stopScanning()
+      s.delegate = nil
+      s.dismiss(animated: true) { self.richteEin(code) }
+      return
+    }
+  }
+
+  private func richteEin(_ code: String) {
+    if laeuft { return }
+    laeuft = true
+    sperrText.text = "Richte Face ID ein …"
+    Task {
+      do {
+        try await Zugang.shared.einrichten(code: code, assistent: Bereich.assistent)
+        fertig()
+      } catch { beschrifte(error.localizedDescription) }
+      laeuft = false
+    }
   }
 
   override func viewWillLayoutSubviews() {
@@ -76,13 +227,17 @@ final class Leiste: UITabBarController {
   }
 }
 
-final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
   let bereich: Bereich
   private var start: URL { bereich.adresse }
   private var web: WKWebView!
   private let hinweis = UIStackView()
   private let laedt = UIActivityIndicatorView(style: .large)
   private var ladungen: [WKDownload: URL] = [:]
+  /// Das Büro verlangt eine Anmeldung, die App ist aber noch gesperrt.
+  private var willAnmelden = false
+  private var anmeldungen = 0
+  private var reserveDran = false
 
   init(_ b: Bereich) {
     bereich = b
@@ -98,6 +253,9 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     view.backgroundColor = grund
     let k = WKWebViewConfiguration()
     k.allowsInlineMediaPlayback = true
+    if bereich.adresse == Bereich.assistent, let js = Bundle.main.url(forResource: "Seite", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }), Zugang.shared.eingerichtet {
+      einhaengen(k.userContentController, js)
+    }
     web = WKWebView(frame: view.bounds, configuration: k)
     web.isOpaque = false
     web.backgroundColor = grund
@@ -121,9 +279,57 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     laden()
   }
 
-  func wiederDa() { if !hinweis.isHidden { laden() } }
+  func wiederDa() { if isViewLoaded, !hinweis.isHidden { laden() } }
 
-  @objc private func laden() {
+  // ---- Anmeldung mit dem Schlüssel der App (Zugang.swift) ----
+
+  private var eingehaengt = false
+  private func einhaengen(_ c: WKUserContentController, _ js: String) {
+    if eingehaengt { return }
+    eingehaengt = true
+    c.addScriptMessageHandler(self, contentWorld: .page, name: "schluessel")
+    c.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+  }
+
+  func entsperrt() {
+    guard isViewLoaded else { return }
+    anmeldungen = 0
+    if bereich.adresse == Bereich.assistent {
+      if !eingehaengt, let js = Bundle.main.url(forResource: "Seite", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {
+        einhaengen(web.configuration.userContentController, js)
+        return laden()
+      }
+      web.evaluateJavaScript("window.vanillaskyEntsperrt?.()")
+    }
+    if willAnmelden { meldeAn() } else { wiederDa() }
+  }
+
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+    let von = m.frameInfo.securityOrigin
+    guard m.frameInfo.isMainFrame, von.protocol == "https", von.host == Bereich.assistent.host, von.port == Bereich.assistent.port ?? 0, let frage = m.body as? String, Zugang.shared.offen else {
+      return replyHandler(nil, "gesperrt")
+    }
+    Task {
+      do { replyHandler(try await Zugang.shared.antwort(frage: frage, assistent: Bereich.assistent), nil) } catch { replyHandler(nil, error.localizedDescription) }
+    }
+  }
+
+  /// Das Büro zeigt seine Anmeldeseite: im Hintergrund anmelden. Klappt es nicht, bleibt die Seite mit dem Passwort.
+  private func meldeAn() {
+    guard Zugang.shared.eingerichtet, anmeldungen < 2 else { return }
+    guard Zugang.shared.offen else { willAnmelden = true; return }
+    willAnmelden = false
+    anmeldungen += 1
+    Task {
+      guard let kekse = try? await Zugang.shared.bueroSitzung(assistent: Bereich.assistent, buero: Bereich.buero), !kekse.isEmpty else { return }
+      for k in kekse { await web.configuration.websiteDataStore.httpCookieStore.setCookie(k) }
+      laden()
+    }
+  }
+
+  @objc func laden() {
+    guard isViewLoaded else { return }
+    reserveDran = false
     hinweis.isHidden = true
     web.isHidden = false
     laedt.startAnimating()
@@ -159,17 +365,25 @@ final class Seite: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownl
     ])
   }
 
-  func webView(_ w: WKWebView, didCommit n: WKNavigation!) { laedt.stopAnimating() }
+  func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+    laedt.stopAnimating()
+    if let u = w.url, u.host == Bereich.buero.host, u.port == Bereich.buero.port, u.path == "/login" { meldeAn() }
+  }
 
   private func zeigeHinweis() {
+    if let r = bereich.reserve, !reserveDran {
+      reserveDran = true
+      web.load(URLRequest(url: r, timeoutInterval: 15))
+      return
+    }
     laedt.stopAnimating()
     web.isHidden = true
     hinweis.isHidden = false
   }
 
-  private func eigene(_ u: URL) -> Bool { u.scheme == start.scheme && u.host == start.host && u.port == start.port }
+  private func eigene(_ u: URL) -> Bool { u.scheme == "https" && u.host.map(Bereich.rechner.contains) == true }
 
-  // Jeder Bereich bleibt auf seiner Adresse. Fremde Seiten öffnen in Safari, alles außer Webadressen bleibt zu.
+  // Jeder Bereich bleibt auf dem eigenen PC. Fremde Seiten öffnen in Safari, alles außer Webadressen bleibt zu.
   func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let u = a.request.url else { return decisionHandler(.cancel) }
     // Eingebettete Rahmen (Spiele im Hub) entscheidet die Seite selbst.
