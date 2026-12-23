@@ -6,7 +6,9 @@ import UIKit
 import WidgetKit
 
 struct PCSpiel: AppEntity, Codable {
-  let id: String, titel: String
+  // Je eine Zeile: Apples Werkzeug für Siri versteht sonst die Namen nicht.
+  let id: String
+  let titel: String
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "PC-Spiel"
   static let defaultQuery = PCSpielSuche()
   var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(titel)") }
